@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ansonix Invoice — Invoice Generator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            obsidian: {
+              bg: '#0B0E14',
+              surface: '#131822',
+              card: '#161C28',
+              elevated: '#1D2535',
+              border: 'rgba(212, 175, 55, 0.22)',
+              borderSubtle: 'rgba(248, 250, 252, 0.1)',
+            },
+            ivory: {
+              DEFAULT: '#F8FAFC',
+              muted: '#CBD5E1',
+              subtle: '#94A3B8',
+              paper: '#FDFCFA',
+              paperBorder: '#E6DFD3',
+            },
+            gold: {
+              DEFAULT: '#D4AF37',
+              light: '#E5C158',
+              dark: '#B38E22',
+              soft: 'rgba(212, 175, 55, 0.14)',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            serif: ['Playfair Display', 'Georgia', 'serif'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #0B0E14;
+      color: #F8FAFC;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0B0E14; }
+    ::-webkit-scrollbar-thumb {
+      background: #273043;
+      border-radius: 999px;
+      border: 1px solid rgba(212, 175, 55, 0.25);
+    }
+    ::-webkit-scrollbar-thumb:hover { background: #D4AF37; }
+
+    .accordion-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease, opacity 0.3s ease;
+      opacity: 0;
+    }
+    .accordion-item.open .accordion-content { max-height: 500px; opacity: 1; }
+    .accordion-item.open .accordion-icon { transform: rotate(180deg); }
+
+    .luxury-input {
+      background-color: #0B0E14;
+      border: 1px solid rgba(248, 250, 252, 0.12);
+      color: #F8FAFC;
+      border-radius: 0.625rem;
+      transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+    }
+    .luxury-input::placeholder { color: #64748B; }
+    .luxury-input:focus {
+      outline: none;
+      background-color: #131822;
+      border-color: #D4AF37;
+      box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+    }
+    .luxury-input option { background-color: #131822; color: #F8FAFC; }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.85) sepia(0.4) saturate(2) hue-rotate(10deg);
+      cursor: pointer;
+    }
+
+    .glass-panel {
+      background: linear-gradient(145deg, rgba(22, 28, 40, 0.92), rgba(19, 24, 34, 0.88));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+    }
+
+    @page { size: A4; margin: 10mm; }
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { background: #FFFFFF !important; color: #18181B !important; margin: 0 !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      #print-area {
+        box-shadow: none !important;
+        border: 1px solid #E6DFD3 !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        padding: 12mm !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        background: #FDFCFA !important;
+      }
+      .page-section { display: none !important; }
+      #section-generator { display: block !important; padding: 0 !important; margin: 0 !important; }
+      #generator-grid { display: block !important; }
+      #invoice-preview-wrapper { position: static !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+      #invoice-preview-wrapper > div { padding: 0 !important; background: transparent !important; box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-obsidian-bg text-ivory selection:bg-gold/30 selection:text-gold-light">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-md p-4">
+    <div class="glass-panel rounded-2xl shadow-2xl max-w-md w-full p-6">
+      <h3 id="confirm-title" class="font-serif text-xl font-semibold text-ivory mb-2">Are you sure?</h3>
+      <p id="confirm-message" class="text-sm text-ivory-muted mb-6">This action cannot be undone.</p>
+      <div class="flex items-center justify-end gap-3">
+        <button id="confirm-cancel-btn" class="px-4 py-2 text-sm font-medium rounded-xl border border-obsidian-borderSubtle text-ivory-muted hover:text-ivory hover:bg-obsidian-elevated transition">Cancel</button>
+        <button id="confirm-ok-btn" class="px-4 py-2 text-sm font-medium rounded-xl bg-red-600 text-white hover:bg-red-700 transition shadow-sm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subscription & PayU Modal -->
+  <div id="plan-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div class="glass-panel rounded-2xl shadow-2xl max-w-lg w-full p-6 sm:p-8 relative">
+      <button onclick="closePlanModal()" class="absolute top-4 right-4 p-2 rounded-full text-ivory-subtle hover:bg-obsidian-elevated hover:text-ivory transition" aria-label="Close plan modal">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold-soft border border-gold/30 text-gold-light text-xs font-semibold mb-3">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-gold"></i>
+        <span>Ansonix Subscription</span>
+      </div>
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-ivory">₹49 Subscription Plan</h2>
+      <p class="text-sm text-ivory-muted mt-1.5">
+        Every account starts with <strong class="text-gold-light">30 free invoices</strong>. After using your free allocation, complete the ₹49 PayU checkout to continue exporting and saving.
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 my-5">
+        <div class="rounded-xl bg-obsidian-bg border border-obsidian-borderSubtle p-4">
+          <p class="text-[11px] uppercase tracking-wider text-ivory-subtle">Free Invoices Used</p>
+          <p id="modal-quota-text" class="font-mono text-xl font-bold text-ivory mt-1">0 / 30</p>
+        </div>
+        <div class="rounded-xl bg-obsidian-bg border border-gold/30 p-4">
+          <p class="text-[11px] uppercase tracking-wider text-gold">Subscription Status</p>
+          <p id="modal-plan-status" class="text-sm font-semibold text-gold-light mt-1.5">Free (30 Credits)</p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5 text-xs text-ivory-muted mb-6">
+        <div class="flex items-center gap-2"><i data-lucide="check" class="w-4 h-4 text-gold"></i><span>30 free invoices included per account</span></div>
+        <div class="flex items-center gap-2"><i data-lucide="check" class="w-4 h-4 text-gold"></i><span>₹49 PayU checkout for continued PDF export, print &amp; saves</span></div>
+        <div class="flex items-center gap-2"><i data-lucide="check" class="w-4 h-4 text-gold"></i><span>AdSense-compliant legal pages &amp; transparent billing</span></div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <a href="https://u.payu.in/PAYUMN/4I6PezVDR8Rd" target="_blank" rel="noopener noreferrer"
+           class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg font-semibold text-sm hover:brightness-105 transition flex items-center justify-center gap-2 shadow-lg shadow-gold/15">
+          <i data-lucide="external-link" class="w-4 h-4"></i>
+          <span>Pay ₹49 via PayU</span>
+        </a>
+        <button type="button" onclick="closePlanModal()" class="py-3 px-4 rounded-xl border border-obsidian-borderSubtle text-ivory-muted text-sm font-medium hover:text-ivory hover:bg-obsidian-elevated transition">
+          Close
+        </button>
+      </div>
+      <p class="text-[11px] text-ivory-subtle mt-4">
+        Note: Server-side webhook verification is recommended for automated subscription activation in production.
+      </p>
+    </div>
+  </div>
+
+  <!-- Authentication Modal -->
+  <div id="auth-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-md p-4">
+    <div class="glass-panel rounded-2xl shadow-2xl max-w-md w-full p-6 sm:p-8 relative">
+      <button onclick="closeAuthModal()" class="absolute top-4 right-4 p-2 rounded-full text-ivory-subtle hover:bg-obsidian-elevated hover:text-ivory transition" aria-label="Close modal">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gold-soft border border-gold/30 text-gold mb-3">
+          <i data-lucide="shield-check" class="w-6 h-6"></i>
+        </div>
+        <h2 id="auth-modal-title" class="font-serif text-2xl font-semibold text-ivory">Welcome Back</h2>
+        <p id="auth-modal-subtitle" class="text-sm text-ivory-subtle mt-1">Sign in to manage invoices and your 30-invoice free quota</p>
+      </div>
+
+      <div class="grid grid-cols-2 p-1 bg-obsidian-bg rounded-xl mb-6 border border-obsidian-borderSubtle">
+        <button id="tab-signin" onclick="setAuthMode('signin')" class="py-2 text-sm font-medium rounded-lg transition bg-obsidian-elevated text-gold shadow-sm">
+          Sign In
+        </button>
+        <button id="tab-signup" onclick="setAuthMode('signup')" class="py-2 text-sm font-medium rounded-lg transition text-ivory-subtle hover:text-ivory">
+          Create Account
+        </button>
+      </div>
+
+      <form id="auth-form" class="space-y-4">
+        <div id="auth-name-group" class="hidden">
+          <label class="block text-xs font-medium uppercase tracking-wider text-ivory-subtle mb-1.5">Full Name / Business</label>
+          <input type="text" id="auth-name" placeholder="e.g., Ansh Enterprises" class="luxury-input w-full px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium uppercase tracking-wider text-ivory-subtle mb-1.5">Email Address</label>
+          <input type="email" id="auth-email" required placeholder="you@company.com" class="luxury-input w-full px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium uppercase tracking-wider text-ivory-subtle mb-1.5">Password</label>
+          <input type="password" id="auth-password" required minlength="6" placeholder="••••••••" class="luxury-input w-full px-3.5 py-2.5 text-sm" />
+        </div>
+
+        <div id="auth-error" class="hidden text-xs text-red-300 bg-red-950/70 border border-red-500/40 rounded-xl p-3"></div>
+
+        <button type="button" id="auth-local-fallback-btn" onclick="continueWithLocalAccount()" class="hidden w-full py-2 px-3 rounded-xl border border-gold/40 bg-gold-soft text-gold-light text-xs font-semibold hover:bg-gold/25 transition">
+          Continue with Local Account
+        </button>
+
+        <button type="submit" id="auth-submit-btn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg font-semibold text-sm hover:brightness-105 transition flex items-center justify-center gap-2 shadow-lg shadow-gold/10">
+          <span>Sign In</span>
+        </button>
+      </form>
+
+      <p class="text-[11px] text-center text-ivory-subtle mt-5 leading-relaxed">
+        Firebase Auth (<span class="font-mono text-gold-light">ansonix-e1c5b</span>) with Local Account fallback if cloud sign-in is disabled.
+      </p>
+    </div>
+  </div>
+
+  <!-- Sticky Top Navigation Bar -->
+  <header class="no-print sticky top-0 z-40 bg-obsidian-bg/90 backdrop-blur-xl border-b border-obsidian-border">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <button onclick="navigateTo('generator')" class="flex items-center gap-3 group text-left">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-gold to-gold-dark text-obsidian-bg flex items-center justify-center shadow-md shadow-gold/15 group-hover:scale-105 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+          </div>
+          <div>
+            <span class="font-serif text-lg sm:text-xl font-bold tracking-tight text-ivory block leading-none">Ansonix</span>
+            <span class="text-[10px] uppercase tracking-[0.24em] text-gold font-semibold block mt-0.5">Invoice</span>
+          </div>
+        </button>
+
+        <nav class="hidden lg:flex items-center gap-1">
+          <button data-nav="generator" onclick="navigateTo('generator')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">Generator</button>
+          <button data-nav="invoices" onclick="navigateTo('invoices')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition flex items-center gap-1.5">
+            My Invoices
+            <span id="nav-invoice-count" class="text-[11px] bg-gold-soft text-gold-light px-2 py-0.5 rounded-full border border-gold/30 font-semibold">0</span>
+          </button>
+          <button data-nav="about" onclick="navigateTo('about')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">About</button>
+          <button data-nav="faq" onclick="navigateTo('faq')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">FAQ</button>
+          <button data-nav="privacy" onclick="navigateTo('privacy')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">Privacy</button>
+          <button data-nav="terms" onclick="navigateTo('terms')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">Terms</button>
+          <button data-nav="refund" onclick="navigateTo('refund')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">Refunds</button>
+          <button data-nav="contact" onclick="navigateTo('contact')" class="nav-link px-3 py-2 rounded-xl text-sm font-medium transition">Contact</button>
+        </nav>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <span id="sync-badge" class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full bg-obsidian-surface text-ivory-muted border border-obsidian-border">
+            <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-gold"></span>
+            <span id="sync-text">Local Mode</span>
+          </span>
+
+          <button id="btn-account-logged-out" onclick="openAuthModal('signin')" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-sm font-semibold hover:brightness-105 transition flex items-center gap-2 shadow-md shadow-gold/10">
+            <i data-lucide="user" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Account</span>
+          </button>
+
+          <div id="account-logged-in" class="hidden items-center gap-2">
+            <div class="hidden xl:flex flex-col text-right leading-tight">
+              <span id="user-display-email" class="text-xs font-medium text-ivory max-w-[160px] truncate"></span>
+              <span class="text-[10px] text-gold font-medium">Signed In</span>
+            </div>
+            <button onclick="handleSignOut()" class="px-3 py-2 rounded-xl border border-obsidian-border bg-obsidian-surface text-ivory text-xs font-medium hover:bg-obsidian-elevated transition flex items-center gap-1.5">
+              <i data-lucide="log-out" class="w-3.5 h-3.5 text-gold"></i>
+              <span>Sign Out</span>
+            </button>
+          </div>
+
+          <button onclick="toggleMobileMenu()" class="lg:hidden p-2 rounded-xl border border-obsidian-border text-ivory hover:bg-obsidian-surface transition" aria-label="Toggle menu">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="mobile-menu" class="hidden lg:hidden pb-4 pt-2 border-t border-obsidian-borderSubtle space-y-1">
+        <button data-nav="generator" onclick="navigateTo('generator')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">Generator</button>
+        <button data-nav="invoices" onclick="navigateTo('invoices')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition flex items-center justify-between">
+          <span>My Invoices</span>
+          <span id="mobile-invoice-count" class="text-xs bg-gold-soft text-gold-light px-2 py-0.5 rounded-full border border-gold/30">0</span>
+        </button>
+        <button data-nav="about" onclick="navigateTo('about')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">About</button>
+        <button data-nav="faq" onclick="navigateTo('faq')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">FAQ</button>
+        <button data-nav="privacy" onclick="navigateTo('privacy')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">Privacy Policy</button>
+        <button data-nav="terms" onclick="navigateTo('terms')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">Terms &amp; Conditions</button>
+        <button data-nav="refund" onclick="navigateTo('refund')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">Refund &amp; Cancellation</button>
+        <button data-nav="contact" onclick="navigateTo('contact')" class="nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition">Contact Us</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 w-full">
+
+    <!-- ==================== SECTION 1: INVOICE GENERATOR ==================== -->
+    <section id="section-generator" class="page-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+      <!-- HERO BOARD -->
+      <div class="no-print glass-panel rounded-3xl p-6 sm:p-8 mb-6 shadow-2xl relative overflow-hidden">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="space-y-2.5 max-w-2xl">
+            <span class="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] font-semibold text-gold-light bg-gold-soft border border-gold/30 px-3 py-1 rounded-full">
+              <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-gold"></i>
+              <span>Ansh Enterprises &middot; ansonix.online</span>
+            </span>
+            <h1 class="font-serif text-2xl sm:text-4xl font-bold text-ivory tracking-tight">
+              30 Free Invoices Included, Then ₹49 Subscription
+            </h1>
+            <p class="text-sm text-ivory-muted leading-relaxed">
+              Sign in to save, print, or download A4 PDF invoices. Your account includes 30 free invoices before the ₹49 PayU subscription applies.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button onclick="openPlanModal()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-sm font-semibold hover:brightness-105 transition flex items-center gap-2 shadow-lg shadow-gold/15">
+                <i data-lucide="credit-card" class="w-4 h-4"></i>
+                <span>₹49 Subscription</span>
+              </button>
+              <a href="https://u.payu.in/PAYUMN/4I6PezVDR8Rd" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl border border-gold/40 bg-gold-soft text-gold-light text-sm font-semibold hover:bg-gold/25 transition flex items-center gap-2">
+                <i data-lucide="external-link" class="w-4 h-4 text-gold"></i>
+                <span>PayU Checkout</span>
+              </a>
+              <button onclick="openAuthModal('signin')" id="hero-signin-btn" class="px-4 py-2.5 rounded-xl border border-obsidian-borderSubtle bg-obsidian-bg text-ivory text-sm font-medium hover:border-gold/40 transition flex items-center gap-2">
+                <i data-lucide="log-in" class="w-4 h-4 text-gold"></i>
+                <span>Sign In / Account</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 shrink-0">
+            <div class="rounded-2xl bg-obsidian-bg/90 border border-obsidian-borderSubtle p-4 min-w-[148px]">
+              <p class="text-[11px] uppercase tracking-wider text-ivory-subtle">Free Quota</p>
+              <p id="hero-quota-text" class="font-mono text-2xl font-bold text-gold-light mt-1">0 / 30</p>
+              <p class="text-[11px] text-ivory-subtle mt-1">Invoices used</p>
+            </div>
+            <div class="rounded-2xl bg-obsidian-bg/90 border border-gold/30 p-4 min-w-[148px]">
+              <p class="text-[11px] uppercase tracking-wider text-gold">Plan Tier</p>
+              <p id="hero-plan-text" class="text-sm font-semibold text-ivory mt-2">Free (30 Credits)</p>
+              <p class="text-[11px] text-ivory-subtle mt-1">₹49 after limit</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACTION BAR -->
+      <div class="no-print glass-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 rounded-2xl p-4 sm:p-5 shadow-xl">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-gold"></span>
+            <h2 class="font-serif text-xl sm:text-2xl font-semibold text-ivory">Create Invoice</h2>
+          </div>
+          <p class="text-xs sm:text-sm text-ivory-subtle mt-0.5">Edit details in the studio on the left; export a crisp ivory-white document on the right.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button onclick="resetInvoice()" class="px-3.5 py-2 rounded-xl border border-obsidian-borderSubtle bg-obsidian-bg text-ivory-muted text-sm font-medium hover:text-ivory hover:border-gold/40 transition flex items-center gap-1.5">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            <span>Reset Form</span>
+          </button>
+          <button onclick="copyInvoiceSummary()" class="px-3.5 py-2 rounded-xl border border-obsidian-borderSubtle bg-obsidian-bg text-ivory-muted text-sm font-medium hover:text-ivory hover:border-gold/40 transition flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            <span>Copy Summary</span>
+          </button>
+          <button onclick="saveCurrentInvoice()" class="px-3.5 py-2 rounded-xl border border-gold/40 bg-gold-soft text-gold-light text-sm font-medium hover:bg-gold/25 transition flex items-center gap-1.5">
+            <i data-lucide="bookmark-check" class="w-4 h-4 text-gold"></i>
+            <span>Save Invoice</span>
+          </button>
+          <button onclick="printInvoice()" class="px-3.5 py-2 rounded-xl border border-obsidian-border bg-obsidian-surface text-ivory text-sm font-medium hover:bg-obsidian-elevated hover:border-gold/50 transition flex items-center gap-1.5">
+            <i data-lucide="printer" class="w-4 h-4 text-gold"></i>
+            <span>Print Invoice</span>
+          </button>
+          <button id="btn-download-pdf" onclick="downloadInvoicePDF()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-sm font-semibold hover:brightness-105 transition flex items-center gap-1.5 shadow-lg shadow-gold/15 disabled:opacity-70 disabled:cursor-wait">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Download PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="generator-grid" class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- LEFT PANEL: EDITOR -->
+        <div class="no-print xl:col-span-5 space-y-5">
+          <div class="glass-panel rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center gap-2 mb-4">
+              <i data-lucide="file-text" class="w-4 h-4 text-gold"></i>
+              <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-gold-light">Invoice Details</h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Invoice Number</label>
+                <input id="inp-inv-number" type="text" class="luxury-input w-full px-3 py-2 text-sm font-mono text-gold-light" value="INV-2026-001" oninput="updatePreview()" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Currency</label>
+                <select id="inp-currency" class="luxury-input w-full px-3 py-2 text-sm" onchange="updatePreview()">
+                  <option value="INR">INR (₹) — Indian Rupee</option>
+                  <option value="USD">USD ($) — US Dollar</option>
+                  <option value="EUR">EUR (€) — Euro</option>
+                  <option value="GBP">GBP (£) — British Pound</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Issue Date</label>
+                <input id="inp-issue-date" type="date" class="luxury-input w-full px-3 py-2 text-sm" oninput="updatePreview()" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Due Date</label>
+                <input id="inp-due-date" type="date" class="luxury-input w-full px-3 py-2 text-sm" oninput="updatePreview()" />
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-panel rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center gap-2">
+                <i data-lucide="building-2" class="w-4 h-4 text-gold"></i>
+                <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-gold-light">From (Your Business)</h2>
+              </div>
+              <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-gold hover:text-gold-light transition">
+                <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                <span>Upload Logo</span>
+                <input id="inp-logo" type="file" accept="image/*" class="hidden" onchange="handleLogoUpload(event)" />
+              </label>
+            </div>
+            <div id="logo-preview-row" class="hidden items-center justify-between bg-obsidian-bg border border-obsidian-border rounded-xl p-2.5 mb-3">
+              <div class="flex items-center gap-2.5">
+                <img id="editor-logo-thumb" src="" alt="Business Logo" class="h-8 w-auto max-w-[100px] object-contain rounded bg-white p-1" />
+                <span class="text-xs text-ivory-muted">Logo attached</span>
+              </div>
+              <button onclick="removeLogo()" class="text-xs text-red-400 hover:underline">Remove</button>
+            </div>
+            <div class="space-y-3">
+              <input id="inp-from-name" type="text" placeholder="Company / Studio Name" class="luxury-input w-full px-3 py-2 text-sm" value="Ansh Enterprises — Ansonix" oninput="updatePreview()" />
+              <textarea id="inp-from-address" rows="2" placeholder="Business Address" class="luxury-input w-full px-3 py-2 text-sm resize-none" oninput="updatePreview()">Civil Lines, Farrukhabad
+Uttar Pradesh 209625, India</textarea>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input id="inp-from-email" type="email" placeholder="Email" class="luxury-input w-full px-3 py-2 text-sm" value="anshanshsharma008@gmail.com" oninput="updatePreview()" />
+                <input id="inp-from-phone" type="text" placeholder="Phone / Website" class="luxury-input w-full px-3 py-2 text-sm" value="ansonix.online" oninput="updatePreview()" />
+              </div>
+              <input id="inp-from-tax" type="text" placeholder="Tax / GST / VAT ID (Optional)" class="luxury-input w-full px-3 py-2 text-sm" value="GSTIN: 09ABCDE1234F1Z5" oninput="updatePreview()" />
+            </div>
+          </div>
+
+          <div class="glass-panel rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center gap-2 mb-4">
+              <i data-lucide="user-check" class="w-4 h-4 text-gold"></i>
+              <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-gold-light">Bill To (Client)</h2>
+            </div>
+            <div class="space-y-3">
+              <input id="inp-to-name" type="text" placeholder="Client Name / Company" class="luxury-input w-full px-3 py-2 text-sm" value="Verma Hospitality Group" oninput="updatePreview()" />
+              <textarea id="inp-to-address" rows="2" placeholder="Client Address" class="luxury-input w-full px-3 py-2 text-sm resize-none" oninput="updatePreview()">18 Parkview Boulevard, Gomti Nagar
+Lucknow, Uttar Pradesh 226010</textarea>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input id="inp-to-email" type="email" placeholder="Client Email" class="luxury-input w-full px-3 py-2 text-sm" value="accounts@vermahospitality.in" oninput="updatePreview()" />
+                <input id="inp-to-phone" type="text" placeholder="Client Phone" class="luxury-input w-full px-3 py-2 text-sm" value="+91 91234 56789" oninput="updatePreview()" />
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-panel rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center gap-2">
+                <i data-lucide="list-ordered" class="w-4 h-4 text-gold"></i>
+                <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-gold-light">Line Items</h2>
+              </div>
+              <button onclick="addLineItem()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gold-soft border border-gold/30 text-gold-light hover:bg-gold/25 transition flex items-center gap-1">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Item
+              </button>
+            </div>
+            <div id="line-items-editor" class="space-y-3"></div>
+          </div>
+
+          <div class="glass-panel rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center gap-2 mb-4">
+              <i data-lucide="calculator" class="w-4 h-4 text-gold"></i>
+              <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-gold-light">Taxes, Discount &amp; Notes</h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Tax / GST (%)</label>
+                <input id="inp-tax-rate" type="number" min="0" step="0.1" value="18" class="luxury-input w-full px-3 py-2 text-sm" oninput="updatePreview()" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Discount</label>
+                <div class="flex">
+                  <input id="inp-discount-val" type="number" min="0" step="0.01" value="0" class="luxury-input w-full px-2.5 py-2 text-sm rounded-r-none border-r-0" oninput="updatePreview()" />
+                  <select id="inp-discount-type" class="luxury-input px-2 py-2 text-xs rounded-l-none bg-obsidian-elevated" onchange="updatePreview()">
+                    <option value="percent">%</option>
+                    <option value="flat">Flat</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Shipping / Fee</label>
+                <input id="inp-shipping" type="number" min="0" step="0.01" value="0" class="luxury-input w-full px-3 py-2 text-sm" oninput="updatePreview()" />
+              </div>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Payment Terms &amp; Bank Details</label>
+                <textarea id="inp-terms" rows="2" class="luxury-input w-full px-3 py-2 text-sm resize-none" oninput="updatePreview()">Payment due within 14 days of issue date. Bank transfer / UPI accepted. Thank you for choosing Ansh Enterprises.</textarea>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ivory-subtle mb-1">Additional Notes</label>
+                <input id="inp-notes" type="text" class="luxury-input w-full px-3 py-2 text-sm" value="Please quote the invoice number on your payment reference." oninput="updatePreview()" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT PANEL: IVORY INVOICE SHEET -->
+        <div id="invoice-preview-wrapper" class="xl:col-span-7 xl:sticky xl:top-24">
+          <div class="p-1.5 rounded-3xl bg-gradient-to-br from-gold/40 via-gold/10 to-gold/30 shadow-2xl shadow-black/60">
+            <div id="print-area" class="bg-ivory-paper border border-ivory-paperBorder rounded-[1.35rem] p-6 sm:p-10 md:p-12 text-zinc-900">
+              <div class="h-1 w-20 bg-gradient-to-r from-[#B38E22] to-[#D4AF37] rounded-full mb-6"></div>
+
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-8 border-b border-ivory-paperBorder">
+                <div class="space-y-2">
+                  <img id="prev-logo" src="" alt="Logo" class="hidden h-12 w-auto max-w-[160px] object-contain mb-2" />
+                  <h2 id="prev-from-name" class="font-serif text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight">Ansh Enterprises — Ansonix</h2>
+                  <p id="prev-from-address" class="text-xs sm:text-sm text-zinc-600 whitespace-pre-line leading-relaxed"></p>
+                  <div class="text-xs text-zinc-600 space-y-0.5 pt-1">
+                    <p id="prev-from-email"></p>
+                    <p id="prev-from-phone"></p>
+                    <p id="prev-from-tax" class="font-semibold text-zinc-800"></p>
+                  </div>
+                </div>
+                <div class="sm:text-right space-y-1.5">
+                  <span class="inline-block text-[11px] font-bold uppercase tracking-[0.28em] text-[#9E7B1C]">Tax Invoice</span>
+                  <p id="prev-inv-number" class="font-mono text-lg sm:text-xl font-bold text-zinc-900">INV-2026-001</p>
+                  <div class="text-xs text-zinc-600 space-y-1 pt-2">
+                    <p><span class="text-zinc-400">Issue Date:</span> <span id="prev-issue-date" class="font-semibold text-zinc-900"></span></p>
+                    <p><span class="text-zinc-400">Due Date:</span> <span id="prev-due-date" class="font-semibold text-zinc-900"></span></p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="py-6 border-b border-ivory-paperBorder flex flex-col sm:flex-row justify-between gap-4">
+                <div>
+                  <p class="text-[11px] uppercase tracking-[0.22em] font-bold text-[#9E7B1C] mb-1.5">Bill To</p>
+                  <h3 id="prev-to-name" class="font-semibold text-base text-zinc-900"></h3>
+                  <p id="prev-to-address" class="text-xs sm:text-sm text-zinc-600 whitespace-pre-line leading-relaxed mt-1"></p>
+                  <div class="text-xs text-zinc-600 space-y-0.5 mt-1.5">
+                    <p id="prev-to-email"></p>
+                    <p id="prev-to-phone"></p>
+                  </div>
+                </div>
+                <div class="sm:text-right self-start sm:self-end bg-[#F7F3EB] border border-[#E2D6BE] rounded-xl px-5 py-3.5">
+                  <p class="text-[10px] uppercase tracking-[0.22em] text-[#9E7B1C] font-bold">Total Amount Due</p>
+                  <p id="prev-badge-total" class="font-serif text-xl sm:text-2xl font-bold text-zinc-900 mt-0.5">₹0.00</p>
+                </div>
+              </div>
+
+              <div class="py-6 overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b-2 border-[#D4AF37]/60 text-[11px] uppercase tracking-wider text-zinc-500">
+                      <th class="py-2.5 pr-4 font-bold text-zinc-700">Description</th>
+                      <th class="py-2.5 px-3 font-bold text-zinc-700 text-right w-20">Qty</th>
+                      <th class="py-2.5 px-3 font-bold text-zinc-700 text-right w-28">Rate</th>
+                      <th class="py-2.5 pl-3 font-bold text-zinc-700 text-right w-32">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="prev-items-body" class="divide-y divide-ivory-paperBorder text-sm"></tbody>
+                </table>
+              </div>
+
+              <div class="flex justify-end pt-4 border-t border-ivory-paperBorder">
+                <div class="w-full sm:w-72 space-y-2 text-sm">
+                  <div class="flex justify-between text-zinc-600">
+                    <span>Subtotal</span>
+                    <span id="prev-subtotal" class="font-medium text-zinc-900">₹0.00</span>
+                  </div>
+                  <div id="prev-discount-row" class="hidden justify-between text-zinc-600">
+                    <span id="prev-discount-label">Discount</span>
+                    <span id="prev-discount" class="font-medium text-emerald-700">-₹0.00</span>
+                  </div>
+                  <div class="flex justify-between text-zinc-600">
+                    <span id="prev-tax-label">Tax (18%)</span>
+                    <span id="prev-tax" class="font-medium text-zinc-900">₹0.00</span>
+                  </div>
+                  <div id="prev-shipping-row" class="hidden justify-between text-zinc-600">
+                    <span>Shipping / Fee</span>
+                    <span id="prev-shipping" class="font-medium text-zinc-900">₹0.00</span>
+                  </div>
+                  <div class="flex justify-between items-baseline pt-3 mt-2 border-t-2 border-[#D4AF37]">
+                    <span class="font-serif text-base font-bold text-zinc-900">Grand Total</span>
+                    <span id="prev-total" class="font-serif text-2xl font-bold text-zinc-900">₹0.00</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-10 pt-6 border-t border-ivory-paperBorder space-y-3 text-xs text-zinc-600">
+                <div>
+                  <p class="uppercase tracking-[0.18em] font-bold text-[#9E7B1C] text-[10px] mb-1">Payment Terms</p>
+                  <p id="prev-terms" class="leading-relaxed"></p>
+                </div>
+                <div id="prev-notes-wrap">
+                  <p class="uppercase tracking-[0.18em] font-bold text-[#9E7B1C] text-[10px] mb-1">Notes</p>
+                  <p id="prev-notes" class="leading-relaxed italic"></p>
+                </div>
+              </div>
+
+              <div class="mt-8 pt-4 border-t border-ivory-paperBorder/60 flex items-center justify-between text-[10px] uppercase tracking-[0.22em] text-zinc-400">
+                <span>Ansonix Invoice &middot; ansonix.online</span>
+                <span>Ansh Enterprises</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: MY INVOICES ==================== -->
+    <section id="section-invoices" class="page-section hidden max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div>
+          <span class="text-[11px] uppercase tracking-[0.25em] font-semibold text-gold">Archive</span>
+          <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-1">My Saved Invoices</h1>
+          <p class="text-sm text-ivory-subtle mt-1">Access, reload, or remove invoices saved to your cloud or local workspace.</p>
+        </div>
+        <button onclick="navigateTo('generator')" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-sm font-semibold hover:brightness-105 transition flex items-center gap-2 self-start shadow-md shadow-gold/15">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>New Invoice</span>
+        </button>
+      </div>
+
+      <div id="saved-invoices-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+
+      <div id="saved-invoices-empty" class="hidden text-center py-16 glass-panel rounded-2xl">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gold-soft border border-gold/30 text-gold mb-4">
+          <i data-lucide="folder-open" class="w-7 h-7"></i>
+        </div>
+        <h3 class="font-serif text-xl font-semibold text-ivory">No saved invoices yet</h3>
+        <p class="text-sm text-ivory-subtle max-w-sm mx-auto mt-1.5 mb-6">
+          Create an invoice in the generator and click <strong class="text-gold-light">Save Invoice</strong> to keep it here.
+        </p>
+        <button onclick="navigateTo('generator')" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-sm font-semibold hover:brightness-105 transition">
+          Open Generator
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: ABOUT US ==================== -->
+    <section id="section-about" class="page-section hidden max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="text-center max-w-2xl mx-auto mb-12">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Our Story</span>
+        <h1 class="font-serif text-3xl sm:text-5xl font-bold text-ivory mt-2">Precision invoicing, crafted with quiet luxury.</h1>
+        <p class="text-base text-ivory-muted mt-4 leading-relaxed">
+          Ansonix Invoice (<span class="text-gold-light">ansonix.online</span>), operated under <strong class="text-ivory">Ansh Enterprises</strong> in Farrukhabad, is built for studios, freelancers, and businesses.
+        </p>
+      </div>
+
+      <div class="glass-panel rounded-3xl p-8 sm:p-10 shadow-xl">
+        <h2 class="font-serif text-2xl font-semibold text-ivory mb-3">Our Mission</h2>
+        <p class="text-sm sm:text-base text-ivory-muted leading-relaxed">
+          Combine an obsidian-and-gold studio workspace with a crisp ivory-white invoice sheet, multi-currency GST math, direct A4 PDF download, and reliable Firebase + Local Account syncing.
+        </p>
+        <div class="mt-6 pt-6 border-t border-obsidian-borderSubtle flex flex-wrap items-center justify-between gap-4 text-xs text-ivory-subtle">
+          <span>Operated by <strong class="text-ivory">Ansh Enterprises</strong> &middot; Farrukhabad, UP, India</span>
+          <span>Contact: <a href="mailto:anshanshsharma008@gmail.com" class="text-gold hover:underline">anshanshsharma008@gmail.com</a></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: FAQ ==================== -->
+    <section id="section-faq" class="page-section hidden max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="text-center mb-10">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Help Center</span>
+        <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-2">Frequently Asked Questions</h1>
+      </div>
+      <div id="faq-container" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== SECTION 5: PRIVACY POLICY ==================== -->
+    <section id="section-privacy" class="page-section hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="mb-10">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Legal &amp; Compliance</span>
+        <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-2">Privacy Policy</h1>
+        <p class="text-sm text-ivory-subtle mt-2">Operated by Ansh Enterprises (<span class="text-gold-light">ansonix.online</span>)</p>
+      </div>
+      <div class="glass-panel rounded-3xl p-6 sm:p-10 shadow-xl space-y-6 text-sm text-ivory-muted leading-relaxed">
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">1. Data Ownership</h2>
+          <p>We never sell or rent your invoices, client lists, or financial data. Authenticated records are stored in Firebase Firestore (<code class="font-mono text-xs text-gold-light">ansonix-e1c5b</code>), and Local Mode drafts stay in your browser.</p>
+        </div>
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">2. Payments &amp; Security</h2>
+          <p>Payments for the ₹49 subscription are processed via PayU. Payment secrets are never exposed in frontend HTML; webhook verification belongs on your backend.</p>
+        </div>
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">3. Contact</h2>
+          <p>Email <a href="mailto:anshanshsharma008@gmail.com" class="text-gold hover:underline">anshanshsharma008@gmail.com</a> for account deletion or privacy requests.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 6: TERMS & CONDITIONS ==================== -->
+    <section id="section-terms" class="page-section hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="mb-10">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Legal &amp; Compliance</span>
+        <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-2">Terms &amp; Conditions</h1>
+        <p class="text-sm text-ivory-subtle mt-2">Effective December 2026 &middot; Ansh Enterprises</p>
+      </div>
+      <div class="glass-panel rounded-3xl p-6 sm:p-10 shadow-xl space-y-6 text-sm text-ivory-muted leading-relaxed">
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">1. Free Allocation &amp; ₹49 Subscription</h2>
+          <p>Each account receives 30 free invoices. Additional invoice exports, printing, or saves after the free quota are subject to the ₹49 subscription plan.</p>
+        </div>
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">2. User Responsibility</h2>
+          <p>You are solely responsible for the accuracy of GST/tax details, client information, and legal compliance of invoices issued through Ansonix Invoice.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 7: REFUND & CANCELLATION ==================== -->
+    <section id="section-refund" class="page-section hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="mb-10">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Legal &amp; Compliance</span>
+        <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-2">Refund &amp; Cancellation Policy</h1>
+        <p class="text-sm text-ivory-subtle mt-2">Ansh Enterprises &middot; ansonix.online</p>
+      </div>
+      <div class="glass-panel rounded-3xl p-6 sm:p-10 shadow-xl space-y-6 text-sm text-ivory-muted leading-relaxed">
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">1. Digital Subscription Terms</h2>
+          <p>Because users can test with 30 free invoices prior to purchase, completed ₹49 digital subscription payments are generally non-refundable except in cases of duplicate billing or verified technical failure.</p>
+        </div>
+        <div>
+          <h2 class="font-serif text-xl font-semibold text-ivory mb-2">2. Support Requests</h2>
+          <p>Contact <a href="mailto:anshanshsharma008@gmail.com" class="text-gold hover:underline">anshanshsharma008@gmail.com</a> within 7 days of payment with your transaction reference for assistance.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 8: CONTACT US ==================== -->
+    <section id="section-contact" class="page-section hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="mb-10">
+        <span class="text-[11px] uppercase tracking-[0.28em] font-semibold text-gold">Support</span>
+        <h1 class="font-serif text-3xl sm:text-4xl font-bold text-ivory mt-2">Contact Us</h1>
+        <p class="text-sm text-ivory-subtle mt-2">Ansh Enterprises &middot; Civil Lines, Farrukhabad, UP 209625, India</p>
+      </div>
+      <div class="glass-panel rounded-3xl p-6 sm:p-10 shadow-xl space-y-4 text-sm text-ivory-muted leading-relaxed">
+        <p><strong class="text-ivory">Email:</strong> <a href="mailto:anshanshsharma008@gmail.com" class="text-gold hover:underline">anshanshsharma008@gmail.com</a></p>
+        <p><strong class="text-ivory">Website:</strong> <span class="text-gold-light">ansonix.online</span></p>
+        <p><strong class="text-ivory">Response Time:</strong> Typically within 24–48 business hours.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="no-print bg-obsidian-surface border-t border-obsidian-border mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="text-xs text-ivory-subtle text-center sm:text-left">
+        <span class="font-serif text-base font-bold text-ivory">Ansonix Invoice</span> &middot; &copy; 2026 Ansh Enterprises &middot; ansonix.online
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-ivory-subtle">
+        <button onclick="navigateTo('generator')" class="hover:text-gold transition">Generator</button>
+        <button onclick="navigateTo('invoices')" class="hover:text-gold transition">My Invoices</button>
+        <button onclick="navigateTo('about')" class="hover:text-gold transition">About</button>
+        <button onclick="navigateTo('faq')" class="hover:text-gold transition">FAQ</button>
+        <button onclick="navigateTo('privacy')" class="hover:text-gold transition">Privacy</button>
+        <button onclick="navigateTo('terms')" class="hover:text-gold transition">Terms</button>
+        <button onclick="navigateTo('refund')" class="hover:text-gold transition">Refunds</button>
+        <button onclick="navigateTo('contact')" class="hover:text-gold transition">Contact</button>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged,
+      updateProfile
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      getDoc,
+      getDocs,
+      deleteDoc
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCoz4cE5_U3xSHE0yp3c544TPFln8h951M",
+      authDomain: "ansonix-e1c5b.firebaseapp.com",
+      projectId: "ansonix-e1c5b",
+      storageBucket: "ansonix-e1c5b.firebasestorage.app",
+      messagingSenderId: "346517029444",
+      appId: "1:346517029444:web:65acf38a434b5e5bf6b211",
+      measurementId: "G-5NVQRV54D3"
+    };
+
+    let app, auth, db;
+    let firebaseReady = false;
+    let currentUser = null;
+    let cloudAvailable = false;
+
+    window.addEventListener("unhandledrejection", (event) => {
+      event.preventDefault();
+    });
+
+    try {
+      app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      firebaseReady = true;
+    } catch (_) {
+      firebaseReady = false;
+    }
+
+    const FREE_INVOICE_LIMIT = 30;
+    const CURRENCY_SYMBOLS = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
+    const LOCAL_STORAGE_KEY = "ansonix_saved_invoices_v1";
+    const LOCAL_USER_KEY = "ansonix_local_user_v1";
+    const LOCAL_USAGE_PREFIX = "ansonix_invoice_used_v1_";
+
+    let lineItems = [
+      { id: crypto.randomUUID(), description: "Brand Identity & Visual Design System", qty: 1, rate: 25000 },
+      { id: crypto.randomUUID(), description: "Responsive Website UI/UX Development", qty: 1, rate: 40000 }
+    ];
+    let logoDataUrl = "";
+    let savedInvoices = [];
+    let authMode = "signin";
+    let confirmCallback = null;
+    let pendingAuthAction = null;
+    let invoicesUsed = 0;
+    let subscriptionActive = false;
+
+    function getUsageKey() {
+      const uid = currentUser?.uid || "guest";
+      return `${LOCAL_USAGE_PREFIX}${uid}`;
+    }
+
+    function loadLocalQuota() {
+      try {
+        invoicesUsed = Math.max(0, parseInt(localStorage.getItem(getUsageKey()) || "0", 10) || 0);
+      } catch (_) {
+        invoicesUsed = 0;
+      }
+      renderQuotaUI();
+    }
+
+    function saveLocalQuota() {
+      try {
+        localStorage.setItem(getUsageKey(), String(invoicesUsed));
+      } catch (_) {}
+    }
+
+    function renderQuotaUI() {
+      const clamped = Math.min(invoicesUsed, FREE_INVOICE_LIMIT);
+      const label = `${clamped} / ${FREE_INVOICE_LIMIT}`;
+      const statusText = subscriptionActive
+        ? "₹49 Plan Active"
+        : invoicesUsed >= FREE_INVOICE_LIMIT
+        ? "Limit Reached (₹49)"
+        : "Free (30 Credits)";
+
+      const heroQuota = document.getElementById("hero-quota-text");
+      const heroPlan = document.getElementById("hero-plan-text");
+      const modalQuota = document.getElementById("modal-quota-text");
+      const modalStatus = document.getElementById("modal-plan-status");
+
+      if (heroQuota) heroQuota.textContent = label;
+      if (heroPlan) heroPlan.textContent = statusText;
+      if (modalQuota) modalQuota.textContent = label;
+      if (modalStatus) modalStatus.textContent = statusText;
+    }
+
+    async function syncQuotaFromCloud() {
+      if (!currentUser || !firebaseReady || currentUser.isLocal) {
+        subscriptionActive = false;
+        loadLocalQuota();
+        return;
+      }
+      try {
+        const ref = doc(db, "users", currentUser.uid, "billing", "summary");
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          const data = snap.data();
+          invoicesUsed = Math.max(0, Number(data.invoicesUsed || 0));
+          subscriptionActive = Boolean(data.subscriptionActive);
+          saveLocalQuota();
+        } else {
+          loadLocalQuota();
+        }
+      } catch (_) {
+        loadLocalQuota();
+      }
+      renderQuotaUI();
+    }
+
+    async function persistQuotaToCloud() {
+      saveLocalQuota();
+      if (!currentUser || !firebaseReady || currentUser.isLocal) return;
+      try {
+        await setDoc(
+          doc(db, "users", currentUser.uid, "billing", "summary"),
+          { invoicesUsed, subscriptionActive, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      } catch (_) {}
+    }
+
+    window.openPlanModal = function () {
+      renderQuotaUI();
+      const modal = document.getElementById("plan-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      lucide.createIcons();
+    };
+
+    window.closePlanModal = function () {
+      const modal = document.getElementById("plan-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    };
+
+    function requireLogin(actionFn, mode = "signin") {
+      if (currentUser) {
+        return actionFn();
+      }
+      pendingAuthAction = actionFn;
+      showToast("Please sign in or create an account first.", "info");
+      openAuthModal(mode);
+    }
+
+    async function consumeInvoiceQuotaOrPromptPayU() {
+      if (subscriptionActive) return true;
+      if (invoicesUsed >= FREE_INVOICE_LIMIT) {
+        showToast("30 free invoices used. Complete the ₹49 PayU subscription to continue.", "error");
+        openPlanModal();
+        return false;
+      }
+      invoicesUsed += 1;
+      renderQuotaUI();
+      await persistQuotaToCloud();
+      return true;
+    }
+
+    function initDefaults() {
+      const today = new Date();
+      const due = new Date();
+      due.setDate(today.getDate() + 14);
+      document.getElementById("inp-issue-date").value = today.toISOString().split("T")[0];
+      document.getElementById("inp-due-date").value = due.toISOString().split("T")[0];
+
+      renderLineItemsEditor();
+      updatePreview();
+      renderFAQ();
+      navigateTo("generator");
+      loadLocalInvoices();
+      const initialUser = getLocalUser();
+      currentUser = initialUser;
+      updateAuthUI(initialUser);
+      loadLocalQuota();
+      lucide.createIcons();
+    }
+
+    function getLocalUser() {
+      try {
+        const raw = localStorage.getItem(LOCAL_USER_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    window.openAuthModal = function (mode = "signin") {
+      setAuthMode(mode);
+      const modal = document.getElementById("auth-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      lucide.createIcons();
+    };
+
+    window.closeAuthModal = function () {
+      const modal = document.getElementById("auth-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    };
+
+    window.setAuthMode = function (mode) {
+      authMode = mode === "signup" ? "signup" : "signin";
+      const isSignup = authMode === "signup";
+      document.getElementById("tab-signin").className = isSignup
+        ? "py-2 text-sm font-medium rounded-lg transition text-ivory-subtle hover:text-ivory"
+        : "py-2 text-sm font-medium rounded-lg transition bg-obsidian-elevated text-gold shadow-sm";
+      document.getElementById("tab-signup").className = isSignup
+        ? "py-2 text-sm font-medium rounded-lg transition bg-obsidian-elevated text-gold shadow-sm"
+        : "py-2 text-sm font-medium rounded-lg transition text-ivory-subtle hover:text-ivory";
+      document.getElementById("auth-name-group").classList.toggle("hidden", !isSignup);
+      document.getElementById("auth-modal-title").textContent = isSignup ? "Create Account" : "Welcome Back";
+      document.getElementById("auth-submit-btn").innerHTML = `<span>${isSignup ? "Create Account" : "Sign In"}</span>`;
+      document.getElementById("auth-error").classList.add("hidden");
+      document.getElementById("auth-local-fallback-btn").classList.add("hidden");
+    };
+
+    window.continueWithLocalAccount = function () {
+      const email = (document.getElementById("auth-email").value || "account@ansonix.online").trim();
+      const name = (document.getElementById("auth-name").value || email.split("@")[0] || "Ansonix Account").trim();
+      const localUser = { uid: "local_" + email.replace(/[^a-zA-Z0-9]/g, "_"), email, displayName: name, isLocal: true };
+      try { localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localUser)); } catch (_) {}
+      currentUser = localUser;
+      updateAuthUI(localUser);
+      cloudAvailable = false;
+      updateSyncBadge(false);
+      loadLocalQuota();
+      closeAuthModal();
+      showToast("Local account active.", "info");
+      if (typeof pendingAuthAction === "function") {
+        const fn = pendingAuthAction;
+        pendingAuthAction = null;
+        fn();
+      }
+    };
+
+    if (firebaseReady) {
+      onAuthStateChanged(auth, async (user) => {
+        if (user) {
+          currentUser = user;
+          updateAuthUI(user);
+          await syncQuotaFromCloud();
+          await loadCloudInvoices();
+          if (typeof pendingAuthAction === "function") {
+            const fn = pendingAuthAction;
+            pendingAuthAction = null;
+            fn();
+          }
+        } else {
+          const localUser = getLocalUser();
+          currentUser = localUser;
+          updateAuthUI(localUser);
+          cloudAvailable = false;
+          updateSyncBadge(false);
+          subscriptionActive = false;
+          loadLocalQuota();
+          loadLocalInvoices();
+        }
+      });
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      const name = document.getElementById("auth-name").value.trim();
+      const errorBox = document.getElementById("auth-error");
+      const fallbackBtn = document.getElementById("auth-local-fallback-btn");
+      const submitBtn = document.getElementById("auth-submit-btn");
+
+      errorBox.classList.add("hidden");
+      fallbackBtn.classList.add("hidden");
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<span>Please wait...</span>`;
+
+      if (!firebaseReady) {
+        errorBox.textContent = "Firebase unavailable. Continue with Local Account below.";
+        errorBox.classList.remove("hidden");
+        fallbackBtn.classList.remove("hidden");
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<span>${authMode === "signup" ? "Create Account" : "Sign In"}</span>`;
+        return;
+      }
+
+      try {
+        if (authMode === "signup") {
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          if (name) { try { await updateProfile(cred.user, { displayName: name }); } catch (_) {} }
+          try { localStorage.removeItem(LOCAL_USER_KEY); } catch (_) {}
+          showToast("Account created.");
+        } else {
+          await signInWithEmailAndPassword(auth, email, password);
+          try { localStorage.removeItem(LOCAL_USER_KEY); } catch (_) {}
+          showToast("Signed in.");
+        }
+        closeAuthModal();
+      } catch (err) {
+        const code = err?.code || "unknown";
+        let msg = `${err?.message || "Authentication failed"} (${code})`;
+        if (code === "auth/operation-not-allowed") msg = "Enable Email/Password in Firebase Console > Authentication > Sign-in method, or use Local Account.";
+        if (code === "auth/email-already-in-use") msg = "Email already registered. Switch to Sign In.";
+        if (code === "auth/unauthorized-domain") msg = "Add this domain to Firebase Authorized Domains, or use Local Account.";
+        errorBox.textContent = msg;
+        errorBox.classList.remove("hidden");
+        fallbackBtn.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<span>${authMode === "signup" ? "Create Account" : "Sign In"}</span>`;
+      }
+    });
+
+    window.handleSignOut = async function () {
+      try { localStorage.removeItem(LOCAL_USER_KEY); } catch (_) {}
+      if (firebaseReady && auth.currentUser) {
+        try { await signOut(auth); } catch (_) {}
+      }
+      currentUser = null;
+      subscriptionActive = false;
+      updateAuthUI(null);
+      cloudAvailable = false;
+      updateSyncBadge(false);
+      loadLocalQuota();
+      showToast("Signed out.", "info");
+    };
+
+    function updateAuthUI(user) {
+      const loggedOutBtn = document.getElementById("btn-account-logged-out");
+      const loggedInDiv = document.getElementById("account-logged-in");
+      const emailSpan = document.getElementById("user-display-email");
+      const heroSignIn = document.getElementById("hero-signin-btn");
+      if (user) {
+        loggedOutBtn.classList.add("hidden");
+        loggedInDiv.classList.remove("hidden");
+        loggedInDiv.classList.add("flex");
+        emailSpan.textContent = user.email;
+        if (heroSignIn) heroSignIn.classList.add("hidden");
+      } else {
+        loggedOutBtn.classList.remove("hidden");
+        loggedInDiv.classList.add("hidden");
+        loggedInDiv.classList.remove("flex");
+        if (heroSignIn) heroSignIn.classList.remove("hidden");
+      }
+    }
+
+    function updateSyncBadge(isCloud) {
+      const dot = document.getElementById("sync-dot");
+      const text = document.getElementById("sync-text");
+      dot.className = isCloud ? "w-1.5 h-1.5 rounded-full bg-emerald-400" : "w-1.5 h-1.5 rounded-full bg-gold";
+      text.textContent = isCloud ? "Cloud Synced" : "Local Mode";
+    }
+
+    window.navigateTo = function (sectionId) {
+      document.querySelectorAll(".page-section").forEach((s) => s.classList.add("hidden"));
+      document.getElementById(`section-${sectionId}`)?.classList.remove("hidden");
+      document.querySelectorAll(".nav-link").forEach((btn) => {
+        const active = btn.dataset.nav === sectionId;
+        btn.classList.toggle("bg-gold-soft", active);
+        btn.classList.toggle("text-gold-light", active);
+        btn.classList.toggle("font-semibold", active);
+        btn.classList.toggle("text-ivory-muted", !active);
+      });
+      document.getElementById("mobile-menu").classList.add("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      lucide.createIcons();
+    };
+
+    window.toggleMobileMenu = function () {
+      document.getElementById("mobile-menu").classList.toggle("hidden");
+    };
+
+    function showToast(message, type = "success") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      const colors =
+        type === "error"
+          ? "bg-red-950/95 border-red-500/50 text-red-200"
+          : type === "info"
+          ? "bg-obsidian-elevated/95 border-gold/40 text-ivory"
+          : "bg-gradient-to-r from-gold to-gold-light border-gold text-obsidian-bg font-semibold";
+      toast.className = `pointer-events-auto border rounded-xl px-4 py-3 text-sm shadow-2xl transition-all duration-300 ${colors}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-message").textContent = message;
+      confirmCallback = onConfirm;
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    document.getElementById("confirm-cancel-btn").onclick = () => {
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    };
+
+    document.getElementById("confirm-ok-btn").onclick = async () => {
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+      if (confirmCallback) await confirmCallback();
+      confirmCallback = null;
+    };
+
+    window.renderLineItemsEditor = function () {
+      const container = document.getElementById("line-items-editor");
+      container.innerHTML = "";
+      lineItems.forEach((item, index) => {
+        const row = document.createElement("div");
+        row.className = "bg-obsidian-bg border border-obsidian-borderSubtle rounded-xl p-3 space-y-2.5";
+        row.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-gold">Item #${index + 1}</span>
+            ${lineItems.length > 1 ? `<button onclick="removeLineItem('${item.id}')" class="text-xs text-red-400 hover:underline">Remove</button>` : ""}
+          </div>
+          <input type="text" placeholder="Description" value="${escapeHtml(item.description)}" oninput="updateLineItem('${item.id}', 'description', this.value)" class="luxury-input w-full px-3 py-1.5 text-sm bg-obsidian-surface" />
+          <div class="grid grid-cols-2 gap-2.5">
+            <input type="number" min="0" step="0.01" value="${item.qty}" oninput="updateLineItem('${item.id}', 'qty', this.value)" class="luxury-input w-full px-2.5 py-1.5 text-sm bg-obsidian-surface" />
+            <input type="number" min="0" step="0.01" value="${item.rate}" oninput="updateLineItem('${item.id}', 'rate', this.value)" class="luxury-input w-full px-2.5 py-1.5 text-sm bg-obsidian-surface" />
+          </div>
+        `;
+        container.appendChild(row);
+      });
+      lucide.createIcons();
+    };
+
+    window.addLineItem = function () {
+      lineItems.push({ id: crypto.randomUUID(), description: "", qty: 1, rate: 0 });
+      renderLineItemsEditor();
+      updatePreview();
+    };
+
+    window.removeLineItem = function (id) {
+      lineItems = lineItems.filter((i) => i.id !== id);
+      renderLineItemsEditor();
+      updatePreview();
+    };
+
+    window.updateLineItem = function (id, field, value) {
+      const item = lineItems.find((i) => i.id === id);
+      if (!item) return;
+      item[field] = field === "description" ? value : parseFloat(value) || 0;
+      updatePreview();
+    };
+
+    window.handleLogoUpload = function (e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        logoDataUrl = reader.result;
+        document.getElementById("editor-logo-thumb").src = logoDataUrl;
+        document.getElementById("logo-preview-row").classList.remove("hidden");
+        document.getElementById("logo-preview-row").classList.add("flex");
+        updatePreview();
+      };
+      reader.readAsDataURL(file);
+    };
+
+    window.removeLogo = function () {
+      logoDataUrl = "";
+      document.getElementById("inp-logo").value = "";
+      document.getElementById("logo-preview-row").classList.add("hidden");
+      document.getElementById("logo-preview-row").classList.remove("flex");
+      updatePreview();
+    };
+
+    function formatMoney(amount, currencyCode) {
+      const sym = CURRENCY_SYMBOLS[currencyCode] || "₹";
+      return `${sym}${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    window.updatePreview = function () {
+      const currency = document.getElementById("inp-currency").value;
+      const prevLogo = document.getElementById("prev-logo");
+      if (logoDataUrl) {
+        prevLogo.src = logoDataUrl;
+        prevLogo.classList.remove("hidden");
+      } else {
+        prevLogo.classList.add("hidden");
+      }
+
+      document.getElementById("prev-inv-number").textContent = document.getElementById("inp-inv-number").value || "INV-2026-001";
+      document.getElementById("prev-issue-date").textContent = document.getElementById("inp-issue-date").value || "—";
+      document.getElementById("prev-due-date").textContent = document.getElementById("inp-due-date").value || "—";
+      document.getElementById("prev-from-name").textContent = document.getElementById("inp-from-name").value || "Your Business Name";
+      document.getElementById("prev-from-address").textContent = document.getElementById("inp-from-address").value;
+      document.getElementById("prev-from-email").textContent = document.getElementById("inp-from-email").value;
+      document.getElementById("prev-from-phone").textContent = document.getElementById("inp-from-phone").value;
+      document.getElementById("prev-from-tax").textContent = document.getElementById("inp-from-tax").value;
+      document.getElementById("prev-to-name").textContent = document.getElementById("inp-to-name").value || "Client Name";
+      document.getElementById("prev-to-address").textContent = document.getElementById("inp-to-address").value;
+      document.getElementById("prev-to-email").textContent = document.getElementById("inp-to-email").value;
+      document.getElementById("prev-to-phone").textContent = document.getElementById("inp-to-phone").value;
+
+      const tbody = document.getElementById("prev-items-body");
+      tbody.innerHTML = "";
+      let subtotal = 0;
+
+      lineItems.forEach((item) => {
+        const amt = (Number(item.qty) || 0) * (Number(item.rate) || 0);
+        subtotal += amt;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="py-3 pr-4 text-zinc-900">${escapeHtml(item.description || "Untitled item")}</td>
+          <td class="py-3 px-3 text-right text-zinc-600">${item.qty}</td>
+          <td class="py-3 px-3 text-right text-zinc-600">${formatMoney(item.rate, currency)}</td>
+          <td class="py-3 pl-3 text-right font-semibold text-zinc-900">${formatMoney(amt, currency)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const taxRate = parseFloat(document.getElementById("inp-tax-rate").value) || 0;
+      const discountVal = parseFloat(document.getElementById("inp-discount-val").value) || 0;
+      const discountType = document.getElementById("inp-discount-type").value;
+      const shipping = parseFloat(document.getElementById("inp-shipping").value) || 0;
+
+      const discountAmount = discountType === "percent" ? (subtotal * discountVal) / 100 : discountVal;
+      const taxableAmount = Math.max(0, subtotal - discountAmount);
+      const taxAmount = (taxableAmount * taxRate) / 100;
+      const grandTotal = taxableAmount + taxAmount + shipping;
+
+      document.getElementById("prev-subtotal").textContent = formatMoney(subtotal, currency);
+      const discRow = document.getElementById("prev-discount-row");
+      if (discountAmount > 0) {
+        discRow.classList.remove("hidden");
+        discRow.classList.add("flex");
+        document.getElementById("prev-discount-label").textContent = discountType === "percent" ? `Discount (${discountVal}%)` : "Discount";
+        document.getElementById("prev-discount").textContent = `-${formatMoney(discountAmount, currency)}`;
+      } else {
+        discRow.classList.add("hidden");
+        discRow.classList.remove("flex");
+      }
+
+      document.getElementById("prev-tax-label").textContent = `Tax (${taxRate}%)`;
+      document.getElementById("prev-tax").textContent = formatMoney(taxAmount, currency);
+
+      const shipRow = document.getElementById("prev-shipping-row");
+      if (shipping > 0) {
+        shipRow.classList.remove("hidden");
+        shipRow.classList.add("flex");
+        document.getElementById("prev-shipping").textContent = formatMoney(shipping, currency);
+      } else {
+        shipRow.classList.add("hidden");
+        shipRow.classList.remove("flex");
+      }
+
+      document.getElementById("prev-total").textContent = formatMoney(grandTotal, currency);
+      document.getElementById("prev-badge-total").textContent = formatMoney(grandTotal, currency);
+      document.getElementById("prev-terms").textContent = document.getElementById("inp-terms").value;
+      const notes = document.getElementById("inp-notes").value;
+      document.getElementById("prev-notes").textContent = notes;
+      document.getElementById("prev-notes-wrap").classList.toggle("hidden", !notes.trim());
+    };
+
+    function collectCurrentInvoiceData() {
+      const currency = document.getElementById("inp-currency").value;
+      const subtotal = lineItems.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.rate) || 0), 0);
+      const discountVal = parseFloat(document.getElementById("inp-discount-val").value) || 0;
+      const discountType = document.getElementById("inp-discount-type").value;
+      const discountAmount = discountType === "percent" ? (subtotal * discountVal) / 100 : discountVal;
+      const taxRate = parseFloat(document.getElementById("inp-tax-rate").value) || 0;
+      const shipping = parseFloat(document.getElementById("inp-shipping").value) || 0;
+      const total = Math.max(0, subtotal - discountAmount) * (1 + taxRate / 100) + shipping;
+      const invNumber = document.getElementById("inp-inv-number").value || "INV-2026-001";
+
+      return {
+        id: invNumber.replace(/[^a-zA-Z0-9_-]/g, "_"),
+        invNumber,
+        currency,
+        issueDate: document.getElementById("inp-issue-date").value,
+        dueDate: document.getElementById("inp-due-date").value,
+        fromName: document.getElementById("inp-from-name").value,
+        fromAddress: document.getElementById("inp-from-address").value,
+        fromEmail: document.getElementById("inp-from-email").value,
+        fromPhone: document.getElementById("inp-from-phone").value,
+        fromTax: document.getElementById("inp-from-tax").value,
+        toName: document.getElementById("inp-to-name").value,
+        toAddress: document.getElementById("inp-to-address").value,
+        toEmail: document.getElementById("inp-to-email").value,
+        toPhone: document.getElementById("inp-to-phone").value,
+        taxRate,
+        discountVal,
+        discountType,
+        shipping,
+        terms: document.getElementById("inp-terms").value,
+        notes: document.getElementById("inp-notes").value,
+        lineItems: JSON.parse(JSON.stringify(lineItems)),
+        logoDataUrl,
+        total,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    window.resetInvoice = function () {
+      openConfirmModal("Reset Invoice?", "Start a fresh invoice draft?", () => {
+        document.getElementById("inp-inv-number").value = `INV-2026-${Math.floor(Math.random() * 900) + 100}`;
+        document.getElementById("inp-to-name").value = "";
+        document.getElementById("inp-to-address").value = "";
+        document.getElementById("inp-to-email").value = "";
+        document.getElementById("inp-to-phone").value = "";
+        document.getElementById("inp-discount-val").value = "0";
+        document.getElementById("inp-shipping").value = "0";
+        document.getElementById("inp-notes").value = "";
+        lineItems = [{ id: crypto.randomUUID(), description: "", qty: 1, rate: 0 }];
+        renderLineItemsEditor();
+        updatePreview();
+        showToast("Draft reset.", "info");
+      });
+    };
+
+    window.saveCurrentInvoice = async function () {
+      if (!currentUser) {
+        return requireLogin(() => window.saveCurrentInvoice(), "signin");
+      }
+      const allowed = await consumeInvoiceQuotaOrPromptPayU();
+      if (!allowed) return;
+
+      const data = collectCurrentInvoiceData();
+      if (currentUser && firebaseReady && !currentUser.isLocal) {
+        try {
+          await setDoc(doc(db, "users", currentUser.uid, "invoices", data.id), data);
+          cloudAvailable = true;
+          updateSyncBadge(true);
+          await loadCloudInvoices();
+          showToast(`Saved ${data.invNumber} to cloud.`);
+          return;
+        } catch (_) {
+          cloudAvailable = false;
+          updateSyncBadge(false);
+        }
+      }
+      const idx = savedInvoices.findIndex((i) => i.id === data.id);
+      if (idx >= 0) savedInvoices[idx] = data;
+      else savedInvoices.unshift(data);
+      persistLocalInvoices();
+      renderSavedInvoices();
+      showToast(`Saved ${data.invNumber} locally.`, "info");
+    };
+
+    async function loadCloudInvoices() {
+      if (!currentUser || !firebaseReady || currentUser.isLocal) return;
+      try {
+        const snap = await getDocs(collection(db, "users", currentUser.uid, "invoices"));
+        savedInvoices = snap.docs.map((d) => d.data()).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+        cloudAvailable = true;
+        updateSyncBadge(true);
+        renderSavedInvoices();
+      } catch (_) {
+        cloudAvailable = false;
+        updateSyncBadge(false);
+        loadLocalInvoices();
+      }
+    }
+
+    function loadLocalInvoices() {
+      try {
+        savedInvoices = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+      } catch (_) {
+        savedInvoices = [];
+      }
+      renderSavedInvoices();
+    }
+
+    function persistLocalInvoices() {
+      try { localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(savedInvoices)); } catch (_) {}
+    }
+
+    window.loadInvoiceIntoEditor = function (id) {
+      const inv = savedInvoices.find((x) => x.id === id);
+      if (!inv) return;
+      document.getElementById("inp-inv-number").value = inv.invNumber || "";
+      document.getElementById("inp-currency").value = inv.currency || "INR";
+      document.getElementById("inp-issue-date").value = inv.issueDate || "";
+      document.getElementById("inp-due-date").value = inv.dueDate || "";
+      document.getElementById("inp-from-name").value = inv.fromName || "";
+      document.getElementById("inp-from-address").value = inv.fromAddress || "";
+      document.getElementById("inp-from-email").value = inv.fromEmail || "";
+      document.getElementById("inp-from-phone").value = inv.fromPhone || "";
+      document.getElementById("inp-from-tax").value = inv.fromTax || "";
+      document.getElementById("inp-to-name").value = inv.toName || "";
+      document.getElementById("inp-to-address").value = inv.toAddress || "";
+      document.getElementById("inp-to-email").value = inv.toEmail || "";
+      document.getElementById("inp-to-phone").value = inv.toPhone || "";
+      document.getElementById("inp-tax-rate").value = inv.taxRate ?? 0;
+      document.getElementById("inp-discount-val").value = inv.discountVal ?? 0;
+      document.getElementById("inp-discount-type").value = inv.discountType || "percent";
+      document.getElementById("inp-shipping").value = inv.shipping ?? 0;
+      document.getElementById("inp-terms").value = inv.terms || "";
+      document.getElementById("inp-notes").value = inv.notes || "";
+      logoDataUrl = inv.logoDataUrl || "";
+      lineItems = Array.isArray(inv.lineItems) && inv.lineItems.length ? JSON.parse(JSON.stringify(inv.lineItems)) : [{ id: crypto.randomUUID(), description: "", qty: 1, rate: 0 }];
+      renderLineItemsEditor();
+      updatePreview();
+      navigateTo("generator");
+      showToast(`Loaded ${inv.invNumber}.`);
+    };
+
+    window.deleteSavedInvoice = function (id) {
+      const inv = savedInvoices.find((x) => x.id === id);
+      if (!inv) return;
+      openConfirmModal("Delete Invoice?", `Remove ${inv.invNumber}?`, async () => {
+        if (currentUser && firebaseReady && cloudAvailable && !currentUser.isLocal) {
+          try { await deleteDoc(doc(db, "users", currentUser.uid, "invoices", id)); } catch (_) {}
+        }
+        savedInvoices = savedInvoices.filter((x) => x.id !== id);
+        if (!cloudAvailable) persistLocalInvoices();
+        renderSavedInvoices();
+        showToast(`Deleted ${inv.invNumber}.`, "info");
+      });
+    };
+
+    function renderSavedInvoices() {
+      const list = document.getElementById("saved-invoices-list");
+      const empty = document.getElementById("saved-invoices-empty");
+      document.getElementById("nav-invoice-count").textContent = savedInvoices.length;
+      document.getElementById("mobile-invoice-count").textContent = savedInvoices.length;
+      if (!savedInvoices.length) {
+        list.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+      list.innerHTML = savedInvoices.map((inv) => `
+        <div class="glass-panel rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <span class="font-mono text-sm font-bold text-gold-light">${escapeHtml(inv.invNumber)}</span>
+              <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-obsidian-bg text-ivory-subtle border border-obsidian-borderSubtle">${inv.issueDate || "No date"}</span>
+            </div>
+            <p class="text-sm font-medium text-ivory truncate">${escapeHtml(inv.toName || "Unnamed Client")}</p>
+            <p class="font-serif text-2xl font-bold text-ivory mt-2">${formatMoney(inv.total, inv.currency)}</p>
+          </div>
+          <div class="flex items-center gap-2 mt-5 pt-4 border-t border-obsidian-borderSubtle">
+            <button onclick="loadInvoiceIntoEditor('${inv.id}')" class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-gold to-gold-light text-obsidian-bg text-xs font-semibold">Open &amp; Edit</button>
+            <button onclick="deleteSavedInvoice('${inv.id}')" class="p-2 rounded-xl border border-obsidian-borderSubtle text-red-400 hover:bg-red-950/60"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+      `).join("");
+      lucide.createIcons();
+    }
+
+    const FAQ_DATA = [
+      { q: "How do I add my business logo?", a: "Click Upload Logo under From (Your Business) to attach your logo directly to the invoice header." },
+      { q: "How does the 30-invoice quota work?", a: "Each account includes 30 free invoice exports/saves. After 30, the ₹49 PayU subscription applies." },
+      { q: "How does account creation work?", a: "It uses Firebase Authentication (ansonix-e1c5b), with Local Account fallback if Email/Password sign-in is disabled." }
+    ];
+
+    function renderFAQ() {
+      document.getElementById("faq-container").innerHTML = FAQ_DATA.map((item, idx) => `
+        <div class="accordion-item glass-panel rounded-2xl overflow-hidden shadow-lg">
+          <button onclick="toggleFAQ(${idx})" class="w-full px-6 py-4 text-left flex items-center justify-between gap-4">
+            <span class="font-medium text-sm sm:text-base text-ivory">${item.q}</span>
+            <i data-lucide="chevron-down" class="accordion-icon w-4 h-4 text-gold transition-transform duration-300"></i>
+          </button>
+          <div class="accordion-content">
+            <div class="px-6 pb-5 text-sm text-ivory-muted border-t border-obsidian-borderSubtle pt-3">${item.a}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.toggleFAQ = function (idx) {
+      document.querySelectorAll(".accordion-item").forEach((el, i) => {
+        if (i === idx) el.classList.toggle("open");
+        else el.classList.remove("open");
+      });
+    };
+
+    window.printInvoice = async function () {
+      if (!currentUser) {
+        return requireLogin(() => window.printInvoice(), "signin");
+      }
+      const allowed = await consumeInvoiceQuotaOrPromptPayU();
+      if (!allowed) return;
+
+      const printArea = document.getElementById("print-area");
+      if (!printArea) return;
+      const invNum = (document.getElementById("inp-inv-number").value || "Invoice").trim();
+      const printWindow = window.open("", "_blank", "width=900,height=700");
+      if (printWindow) {
+        printWindow.document.write(`
+          <!DOCTYPE html><html><head><title>${escapeHtml(invNum)}</title>
+          <script src="https://cdn.tailwindcss.com"><\/script>
+          <style>@page{size:A4;margin:10mm;}body{background:#fff;margin:0;padding:12px;font-family:Inter,system-ui,sans-serif;}</style>
+          </head><body>${printArea.outerHTML}
+          <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>
+        `);
+        printWindow.document.close();
+      } else {
+        window.print();
+      }
+    };
+
+    window.downloadInvoicePDF = async function () {
+      if (!currentUser) {
+        return requireLogin(() => window.downloadInvoicePDF(), "signin");
+      }
+      const allowed = await consumeInvoiceQuotaOrPromptPayU();
+      if (!allowed) return;
+
+      const printArea = document.getElementById("print-area");
+      if (!printArea) return;
+      const btn = document.getElementById("btn-download-pdf");
+      const invNum = (document.getElementById("inp-inv-number").value || "Invoice").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const clientName = (document.getElementById("inp-to-name").value || "Client").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const fileName = `${invNum}_${clientName}.pdf`;
+
+      if (typeof window.html2pdf !== "function") {
+        window.printInvoice();
+        return;
+      }
+
+      const prevHtml = btn ? btn.innerHTML : "";
+      if (btn) { btn.disabled = true; btn.innerHTML = `<span>Generating PDF...</span>`; }
+      try {
+        await window.html2pdf().set({
+          margin: [8, 8, 8, 8],
+          filename: fileName,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#FDFCFA" },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+        }).from(printArea).save();
+        showToast(`Downloaded ${fileName}`);
+      } catch (_) {
+        window.printInvoice();
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; lucide.createIcons(); }
+      }
+    };
+
+    window.copyInvoiceSummary = function () {
+      const data = collectCurrentInvoiceData();
+      const summary = `INVOICE ${data.invNumber} | From: ${data.fromName} | To: ${data.toName || "Client"} | Total: ${formatMoney(data.total, data.currency)}`;
+      const ta = document.createElement("textarea");
+      ta.value = summary;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); showToast("Summary copied."); } catch (_) { showToast("Copy failed.", "error"); }
+      document.body.removeChild(ta);
+    };
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    window.addEventListener("DOMContentLoaded", initDefaults);
+  </script>
+</body>
+</html>
